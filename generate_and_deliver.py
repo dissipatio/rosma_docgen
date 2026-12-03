@@ -121,6 +121,7 @@ FLD_CLIENT_INQUIRIES_LINK = "fldLcWAcez8ztMN4H"
 # every invoice was logged as the fallback type "Документ".
 _UPDATE_TYPE_BY_PREFIX = [
     ("кп", "КП"),
+    ("письмо готовности", "Письмо о готовности"),  # «Письмо готовности товара»
     ("спец", "Спецификация"),
     ("счет", "Счёт"),
     ("договор", "Договор"),
