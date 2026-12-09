@@ -88,6 +88,11 @@ FLD_UPD_INQUIRY_LINK = "fldodg80PN8iAOOkg"  # Inquiries linked to update
 FLD_UPD_TYPE = "fld419nHW9PB6KsFX"          # Types update (singleSelect, "КП" is an existing option)
 FLD_UPD_PDF_LINK = "fldI7K46hOWKZCWyE"      # PDF link (url)
 FLD_UPD_DOCX_LINK = "fldKL25uKySSXPluE"     # DOCX link (url)
+FLD_UPD_CONTACT = "fldUZplWlpsOnyJte"       # Contact (link -> Contacts): recipients of the
+                                             # "Отправить клиенту" email (airtable_gmail /send-document),
+                                             # pre-filled below from the inquiry's "Кому отправляем КП";
+                                             # the manager can change it before sending.
+FLD_INQ_SEND_TO = "fld6HJ1hdzkSXzPrw"       # Inquiries: Кому отправляем КП (link -> Contacts)
 FLD_UPD_DATE_GMAIL = "fldrEqou0hQGy4zIT"    # Date_gmail (dateTime) -- reused here as "when this
                                              # was created", same field the Gmail sync writes to,
                                              # so both sources sort/display consistently.
@@ -116,6 +121,7 @@ FLD_CLIENT_INQUIRIES_LINK = "fldLcWAcez8ztMN4H"
 # every invoice was logged as the fallback type "Документ".
 _UPDATE_TYPE_BY_PREFIX = [
     ("кп", "КП"),
+    ("письмо готовности", "Письмо о готовности"),  # «Письмо готовности товара»
     ("спец", "Спецификация"),
     ("счет", "Счёт"),
     ("договор", "Договор"),
@@ -302,7 +308,7 @@ def _create_record(table_id, fields):
     return r.json()
 
 
-def _log_update_for_generation(inquiry_record_id, type_value, pdf_url, docx_url):
+def _log_update_for_generation(inquiry_record_id, type_value, pdf_url, docx_url, contact_ids=None):
     """Creates one Updates row per generation run, so a document's history
     shows up there the same way a manually-logged comment or an incoming
     email would -- link to both the PDF and the editable DOCX, and a
@@ -310,16 +316,16 @@ def _log_update_for_generation(inquiry_record_id, type_value, pdf_url, docx_url)
     new one) so generated-doc rows sort/display consistently alongside
     emails rather than needing their own separate "when" field."""
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    _create_record(
-        UPDATES_TABLE,
-        {
-            FLD_UPD_INQUIRY_LINK: [inquiry_record_id],
-            FLD_UPD_TYPE: type_value,
-            FLD_UPD_PDF_LINK: pdf_url,
-            FLD_UPD_DOCX_LINK: docx_url,
-            FLD_UPD_DATE_GMAIL: now_iso,
-        },
-    )
+    fields = {
+        FLD_UPD_INQUIRY_LINK: [inquiry_record_id],
+        FLD_UPD_TYPE: type_value,
+        FLD_UPD_PDF_LINK: pdf_url,
+        FLD_UPD_DOCX_LINK: docx_url,
+        FLD_UPD_DATE_GMAIL: now_iso,
+    }
+    if contact_ids:
+        fields[FLD_UPD_CONTACT] = list(contact_ids)
+    _create_record(UPDATES_TABLE, fields)
 
 
 def _set_status(table_id, record_id, status, error_text=None, reset_trigger=False, template_name=None):
@@ -509,7 +515,14 @@ def generate_document_for_record(record_id, table_id=None, template_name=None):
                     docx_remote_filename = f"{base_filename}.docx"
                     docx_url = yd.upload_and_publish(docx_path, docx_remote_filename)
                 type_value = _update_type_for_template(template_name)
-                _log_update_for_generation(log_inquiry_id, type_value, public_url, docx_url)
+                # Recipients for "Отправить клиенту": only Inquiries-scoped
+                # records carry "Кому отправляем КП" (no extra API call); for
+                # Договор (Clients scope) the mail service falls back to the
+                # linked inquiry's contacts itself.
+                send_to = (resolver._field(record, FLD_INQ_SEND_TO, []) or []
+                           if table_id == INQUIRIES_TABLE else [])
+                _log_update_for_generation(log_inquiry_id, type_value, public_url, docx_url,
+                                           contact_ids=send_to)
             except Exception:
                 # Best-effort: a failure here shouldn't undo the successful
                 # generation above (status stays "Готово", the PDF link is
