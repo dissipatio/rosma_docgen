@@ -109,6 +109,13 @@ FLD_INQ_ITEMS_LINK = "fldYy6SrZebO9mrQZ"
 # leaves the checkbox treated as unchecked -- safe no-op there.
 FLD_INQ_NO_STAMP_SIGN = "fldDDtAJvvo1uk94A"
 
+# Same switch on Clients ("Без печати и подписи"), for the Договор поставки
+# templates (ООО / ИП / КЗ / BY), whose root table is Clients. Checked on
+# the root record exactly like the Inquiries one; whichever field the root
+# record actually has decides.
+FLD_CLIENT_NO_STAMP_SIGN = "fld810Ebt0Kz7eV4d"
+NO_STAMP_SIGN_FIELDS = (FLD_INQ_NO_STAMP_SIGN, FLD_CLIENT_NO_STAMP_SIGN)
+
 AIRTABLE_API_KEY = os.environ.get("AIRTABLE_API_KEY", "").strip()
 if not AIRTABLE_API_KEY:
     raise RuntimeError("AIRTABLE_API_KEY is not set")
@@ -701,7 +708,7 @@ def build_context(template_name, root_ref):
         context[jinja_var] = attachments[0]["url"] if attachments else None
         image_fields.append(jinja_var)
 
-    # BUG FIX / FEATURE: "Без печати и подписи" on Inquiries lets a user
+    # BUG FIX / FEATURE: "Без печати и подписи" on Inquiries/Clients lets a user
     # force a document out without stamp/signature (e.g. a draft sent for
     # review before it's actually signed) even when Our company's
     # Печать/Подпись attachments are populated. Overriding the URL to None
@@ -709,7 +716,8 @@ def build_context(template_name, root_ref):
     # "no attachment yet" path: _resolve_image_fields() already turns a
     # None image value into "" so the {{ signature }}{{ stamp }} tags
     # render blank instead of erroring or printing "None".
-    no_stamp_sign = bool(_field(root_record, FLD_INQ_NO_STAMP_SIGN, False))
+    # Works for both Inquiries- and Clients-rooted templates (contracts).
+    no_stamp_sign = any(bool(_field(root_record, f, False)) for f in NO_STAMP_SIGN_FIELDS)
     if no_stamp_sign:
         for jinja_var in image_fields:
             context[jinja_var] = None
